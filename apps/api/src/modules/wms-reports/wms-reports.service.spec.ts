@@ -325,8 +325,16 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     ]);
   });
 
-  it('keeps daily auto-email disabled while allowing manual client report sends', async () => {
+  it('toggles daily auto-email on/off and defaults new subscriptions to disabled', async () => {
     const { tenantId, reportsService, emailService } = createFixture();
+
+    const initialReport = await reportsService.getDailyInventoryMovementsReport({
+      date: '2026-11-10',
+      tenantIds: [],
+      storeIds: [],
+    });
+    expect(initialReport.warehouseSubscription?.enabled).toBe(false);
+    expect(initialReport.subscriptions.every((sub) => sub.enabled === false)).toBe(true);
 
     const updated = await reportsService.updateDailyEmailSubscription({
       tenantId,
@@ -335,7 +343,7 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
       sendTimeManila: '19:30',
     });
 
-    expect(updated.subscription.enabled).toBe(false);
+    expect(updated.subscription.enabled).toBe(true);
     expect(updated.subscription.recipients).toEqual(['ops@nextbigmove.test']);
     expect(updated.subscription.sendTimeManila).toBe('19:30');
 
@@ -348,6 +356,12 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     expect(sent.subject).toContain('Next Big Move');
     expect(sent.preview.csvContent).toContain('Sample Serum');
     expect(sent.subscription.lastSentDate).toBe('2026-11-10');
+
+    const disabledAgain = await reportsService.updateDailyEmailSubscription({
+      tenantId,
+      enabled: false,
+    });
+    expect(disabledAgain.subscription.enabled).toBe(false);
   });
 
   it('builds and sends one consolidated all-client warehouse email grouped by client to Stessey Anne Soriano', async () => {
@@ -388,7 +402,7 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     ]);
   });
 
-  it('never sends automated scheduled daily emails at 20:00 Asia/Manila for any client or warehouse', async () => {
+  it('sends automated daily emails at 20:00 Asia/Manila strictly for subscriptions toggled ON', async () => {
     jest.useFakeTimers();
     process.env.RESEND_API_KEY = 're_test_key';
     const fetchMock = jest.fn(async (_input: unknown, _init?: unknown) => ({
@@ -398,29 +412,43 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const { reportsService, emailService } = createFixture();
-    await reportsService.updateDailyEmailSubscription({
-      tenantId: '11111111-1111-4111-8111-111111111111',
-      enabled: true,
-    });
-    await reportsService.updateWarehouseDailyEmailSubscription({
-      enabled: true,
-    });
+    const getSentPayloads = () =>
+      fetchMock.mock.calls
+        .map((call) => {
+          const init = call[1] as { body?: string } | undefined;
+          return init?.body
+            ? (JSON.parse(init.body) as { to: string[]; subject: string; html: string })
+            : null;
+        })
+        .filter((item): item is { to: string[]; subject: string; html: string } => Boolean(item));
 
+    const { reportsService, emailService } = createFixture();
+
+    // With default-off settings, 20:00 cron sends zero automated emails
     jest.setSystemTime(new Date('2026-11-10T12:00:00.000Z')); // 20:00 Asia/Manila
     await emailService.processScheduledDailyEmails();
-    jest.setSystemTime(new Date('2026-11-10T12:05:00.000Z')); // 20:05 Asia/Manila
+    expect(getSentPayloads()).toHaveLength(0);
+
+    // Toggle ON only the warehouse summary (leaving all clients OFF)
+    await reportsService.updateWarehouseDailyEmailSubscription({ enabled: true });
+
+    // Before 20:00 next day, cron does NOT send yet
+    jest.setSystemTime(new Date('2026-11-11T11:55:00.000Z')); // 19:55 Asia/Manila
     await emailService.processScheduledDailyEmails();
+    expect(getSentPayloads()).toHaveLength(0);
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    // At 20:00 Asia/Manila, cron sends ONLY the toggled-ON warehouse summary
+    jest.setSystemTime(new Date('2026-11-11T12:00:00.000Z')); // 20:00 Asia/Manila
+    await emailService.processScheduledDailyEmails();
+    const sentAt20 = getSentPayloads();
+    expect(sentAt20).toHaveLength(1);
+    expect(sentAt20[0].to).toEqual(['stessey.soriano@wetrade.test']);
+    expect(sentAt20[0].subject).toBe('[Warehouse Daily Inventory Ins & Outs] All Clients — 2026-11-11');
 
-    const report = await reportsService.getDailyInventoryMovementsReport({
-      date: '2026-11-10',
-      tenantIds: [],
-      storeIds: [],
-    });
-    expect(report.warehouseSubscription?.enabled).toBe(false);
-    expect(report.subscriptions.every((sub) => sub.enabled === false)).toBe(true);
+    // Subsequent 5-minute check MUST NOT duplicate
+    jest.setSystemTime(new Date('2026-11-11T12:05:00.000Z'));
+    await emailService.processScheduledDailyEmails();
+    expect(getSentPayloads()).toHaveLength(1);
   });
 
   it('forbids tenant-scoped users from viewing or updating warehouse-wide daily email endpoints', async () => {

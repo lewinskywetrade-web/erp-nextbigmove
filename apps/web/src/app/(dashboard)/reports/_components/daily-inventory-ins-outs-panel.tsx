@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Boxes,
   CheckCircle2,
+  Clock,
   Download,
   Mail,
   RefreshCw,
@@ -49,7 +50,9 @@ export function DailyInventoryInsOutsPanel({
   const [selectedStoreId, setSelectedStoreId] = useState('');
   const [teamScopeVersion, setTeamScopeVersion] = useState(0);
 
+  const [emailEnabled, setEmailEnabled] = useState(false);
   const [emailRecipientsText, setEmailRecipientsText] = useState('');
+  const [sendTimeManila, setSendTimeManila] = useState('20:00');
   const [isSavingSub, setIsSavingSub] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
@@ -89,7 +92,9 @@ export function DailyInventoryInsOutsPanel({
       }
       const sub = response.subscriptions?.[0];
       if (sub) {
+        setEmailEnabled(Boolean(sub.enabled));
         setEmailRecipientsText(sub.effectiveRecipients.join(', '));
+        setSendTimeManila(sub.sendTimeManila || '20:00');
       }
     } catch (err: unknown) {
       const msg =
@@ -143,7 +148,11 @@ export function DailyInventoryInsOutsPanel({
       .slice(0, 50);
   }, [data?.recentMovements, search]);
 
-  const handleSaveSubscription = async () => {
+  const handleSaveSubscription = async (overrideEnabled?: boolean) => {
+    const nextEnabled = overrideEnabled !== undefined ? overrideEnabled : emailEnabled;
+    if (overrideEnabled !== undefined) {
+      setEmailEnabled(overrideEnabled);
+    }
     setIsSavingSub(true);
     try {
       const recipients = emailRecipientsText
@@ -151,13 +160,19 @@ export function DailyInventoryInsOutsPanel({
         .map((e) => e.trim().toLowerCase())
         .filter(Boolean);
       const { subscription } = await updateErpDailyInventorySubscription({
-        enabled: false,
+        enabled: nextEnabled,
         recipients,
+        sendTimeManila,
       });
       setData((prev) =>
         prev ? { ...prev, subscriptions: [subscription] } : prev,
       );
-      addToast('success', 'Daily inventory email recipients saved.');
+      addToast(
+        'success',
+        subscription.enabled
+          ? `Daily inventory email turned ON (${subscription.sendTimeManila} PH).`
+          : 'Daily inventory email turned OFF.',
+      );
     } catch {
       addToast('error', 'Failed to save daily email settings.');
     } finally {
@@ -380,24 +395,45 @@ export function DailyInventoryInsOutsPanel({
         </Card>
       </div>
 
-      {/* Manual On-Demand Email Settings (tenant-wide admin without team filter only; scheduled auto-send disabled) */}
+      {/* Client Daily Email Toggle & Settings (tenant-wide admin without team filter only; defaults OFF) */}
       {showAutoEmailSettings ? (
         <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-border pb-3">
             <div className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-foreground">
-                Client Inventory Email Report (On Demand)
+                Daily Inventory Email to Client
               </h3>
             </div>
-            <span className="text-xs text-slate-500">
-              {sub?.lastSentAt
-                ? `Last emailed: ${new Date(sub.lastSentAt).toLocaleString()} • Auto-send disabled`
-                : 'Scheduled daily auto-emails are disabled — send manually on demand'}
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs text-slate-500">
+                {sub?.lastSentAt
+                  ? `Last emailed: ${new Date(sub.lastSentAt).toLocaleString()}`
+                  : 'Off by default — toggle ON to email daily at your scheduled time'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={emailEnabled}
+                disabled={isSavingSub}
+                onClick={() => void handleSaveSubscription(!emailEnabled)}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  emailEnabled
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-border dark:bg-surface dark:text-slate-300'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    emailEnabled ? 'bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                />
+                Daily Email: {emailEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
           </div>
 
-          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(240px,1.5fr)_auto]">
+          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(240px,1.5fr)_150px_auto]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Recipient Email Addresses (comma-separated)
@@ -411,6 +447,21 @@ export function DailyInventoryInsOutsPanel({
               />
             </div>
 
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Daily Time (Manila)
+              </label>
+              <div className="relative">
+                <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="time"
+                  value={sendTimeManila}
+                  onChange={(e) => setSendTimeManila(e.target.value || '20:00')}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-surface pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-end gap-2">
               <Button
                 variant="outline"
@@ -418,7 +469,7 @@ export function DailyInventoryInsOutsPanel({
                 onClick={() => void handleSaveSubscription()}
                 loading={isSavingSub}
               >
-                Save Recipients
+                Save Settings
               </Button>
               <Button
                 variant="primary"

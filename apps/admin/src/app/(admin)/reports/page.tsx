@@ -13,7 +13,7 @@ export default function WmsReportsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-[#dce4ea] bg-white px-4 py-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#5e7483]">
-            WMS Reports
+            WMS Reports &amp; Daily Email
           </p>
           <h1 className="mt-0.5 text-lg font-bold text-primary">
             {activeTab === 'daily-movements'

@@ -7,6 +7,7 @@ import {
   Boxes,
   Calendar,
   CheckCircle2,
+  Clock,
   Download,
   Eye,
   Mail,
@@ -84,16 +85,20 @@ export function DailyInventoryMovementsScreen() {
   const [showMovedOnly, setShowMovedOnly] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Client on-demand email configuration state (scheduled auto-emails disabled globally)
+  // Client daily email configuration state (opt-in toggle; defaults OFF for all clients)
   const [selectedEmailTenantId, setSelectedEmailTenantId] = useState<string>('');
+  const [emailEnabled, setEmailEnabled] = useState(false);
   const [emailRecipientsText, setEmailRecipientsText] = useState('');
+  const [sendTimeManila, setSendTimeManila] = useState('20:00');
   const [isSavingSub, setIsSavingSub] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [emailActionMessage, setEmailActionMessage] = useState<string | null>(null);
   const [emailActionError, setEmailActionError] = useState<string | null>(null);
 
-  // Warehouse consolidated on-demand email state (all clients in 1 email, grouped by client)
+  // Warehouse consolidated daily email state (opt-in toggle; defaults OFF)
+  const [warehouseEnabled, setWarehouseEnabled] = useState(false);
   const [warehouseRecipientsText, setWarehouseRecipientsText] = useState('');
+  const [warehouseSendTimeManila, setWarehouseSendTimeManila] = useState('20:00');
   const [isSavingWarehouseSub, setIsSavingWarehouseSub] = useState(false);
   const [isSendingWarehouseEmail, setIsSendingWarehouseEmail] = useState(false);
   const [isLoadingWarehousePreview, setIsLoadingWarehousePreview] = useState(false);
@@ -184,17 +189,25 @@ export function DailyInventoryMovementsScreen() {
 
   useEffect(() => {
     if (!activeSubscription) return;
+    setEmailEnabled(Boolean(activeSubscription.enabled));
     setEmailRecipientsText(activeSubscription.effectiveRecipients.join(', '));
+    setSendTimeManila(activeSubscription.sendTimeManila || '20:00');
   }, [activeSubscription]);
 
   const warehouseSubscription = data?.warehouseSubscription ?? null;
 
   useEffect(() => {
     if (!warehouseSubscription) return;
+    setWarehouseEnabled(Boolean(warehouseSubscription.enabled));
     setWarehouseRecipientsText(warehouseSubscription.effectiveRecipients.join(', '));
+    setWarehouseSendTimeManila(warehouseSubscription.sendTimeManila || '20:00');
   }, [warehouseSubscription]);
 
-  const handleSaveWarehouseSubscription = async () => {
+  const handleSaveWarehouseSubscription = async (overrideEnabled?: boolean) => {
+    const nextEnabled = overrideEnabled !== undefined ? overrideEnabled : warehouseEnabled;
+    if (overrideEnabled !== undefined) {
+      setWarehouseEnabled(overrideEnabled);
+    }
     setIsSavingWarehouseSub(true);
     setWarehouseActionMessage(null);
     setWarehouseActionError(null);
@@ -202,15 +215,18 @@ export function DailyInventoryMovementsScreen() {
     try {
       const recipients = parseEmailRecipients(warehouseRecipientsText);
       const { subscription } = await updateWarehouseDailyInventoryEmailSubscription({
-        enabled: false,
+        enabled: nextEnabled,
         recipients,
+        sendTimeManila: warehouseSendTimeManila,
       });
 
       setData((prev) => (prev ? { ...prev, warehouseSubscription: subscription } : prev));
       setWarehouseActionMessage(
-        `Saved warehouse email recipients (${
-          subscription.effectiveRecipients.join(', ') || 'No recipient yet'
-        }). Daily auto-emails are disabled.`,
+        subscription.enabled
+          ? `Daily warehouse summary email turned ON (${subscription.sendTimeManila} PH → ${
+              subscription.effectiveRecipients.join(', ') || 'No recipient yet'
+            }).`
+          : 'Daily warehouse summary email turned OFF (manual send only).',
       );
     } catch (err: unknown) {
       setWarehouseActionError(
@@ -291,19 +307,38 @@ export function DailyInventoryMovementsScreen() {
     }
   };
 
-  const handleSaveSubscription = async () => {
-    if (!selectedEmailTenantId) return;
+  const handleSaveSubscription = async (override?: {
+    tenantId?: string;
+    enabled?: boolean;
+  }) => {
+    const targetTenantId = override?.tenantId ?? selectedEmailTenantId;
+    if (!targetTenantId) return;
+    const isCurrentSelected = targetTenantId === selectedEmailTenantId;
+    const targetSub = data?.subscriptions.find((s) => s.tenantId === targetTenantId) ?? null;
+    const nextEnabled =
+      override?.enabled !== undefined
+        ? override.enabled
+        : isCurrentSelected
+          ? emailEnabled
+          : Boolean(targetSub?.enabled);
+    if (override?.enabled !== undefined && isCurrentSelected) {
+      setEmailEnabled(override.enabled);
+    }
+
     setIsSavingSub(true);
     setEmailActionMessage(null);
     setEmailActionError(null);
 
     try {
-      const recipients = parseEmailRecipients(emailRecipientsText);
+      const recipients = isCurrentSelected
+        ? parseEmailRecipients(emailRecipientsText)
+        : targetSub?.recipients;
 
       const { subscription } = await updateDailyInventoryEmailSubscription({
-        tenantId: selectedEmailTenantId,
-        enabled: false,
-        recipients,
+        tenantId: targetTenantId,
+        enabled: nextEnabled,
+        ...(recipients !== undefined ? { recipients } : {}),
+        ...(isCurrentSelected ? { sendTimeManila } : {}),
       });
 
       setData((prev) =>
@@ -317,9 +352,11 @@ export function DailyInventoryMovementsScreen() {
           : prev,
       );
       setEmailActionMessage(
-        `Saved email recipients for ${subscription.tenantName} (${
-          subscription.effectiveRecipients.join(', ') || 'No recipient yet'
-        }). Daily auto-emails are disabled.`,
+        subscription.enabled
+          ? `Daily email turned ON for ${subscription.tenantName} (${subscription.sendTimeManila} PH → ${
+              subscription.effectiveRecipients.join(', ') || 'No recipient yet'
+            }).`
+          : `Daily email turned OFF for ${subscription.tenantName} (manual send only).`,
       );
     } catch (err: unknown) {
       setEmailActionError(
@@ -687,17 +724,38 @@ export function DailyInventoryMovementsScreen() {
         </div>
       </section>
 
-      {/* Warehouse Consolidated Email Card (On-Demand — All Clients Grouped By Client) */}
+      {/* Warehouse Consolidated Email Card (Opt-In Daily Auto-Email Toggle + On Demand) */}
       {warehouseSubscription ? (
         <WmsCompactPanel
-          title="Warehouse Summary Email (All Clients — On Demand)"
+          title="Warehouse Summary Email (All Clients)"
           icon={<Boxes className="panel-icon" />}
           meta={
             warehouseSubscription.lastSentAt
               ? `Last emailed: ${new Date(warehouseSubscription.lastSentAt).toLocaleString()} (${
                   warehouseSubscription.lastDeliveryStatus ?? 'SENT'
-                }) • Auto-send disabled`
-              : 'Send one consolidated email manually with all warehouse stock ins & outs per client (scheduled daily auto-emails disabled)'
+                })`
+              : 'Send one consolidated email with all warehouse stock ins & outs grouped per client'
+          }
+          headerActions={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={warehouseEnabled}
+              disabled={isSavingWarehouseSub}
+              onClick={() => void handleSaveWarehouseSubscription(!warehouseEnabled)}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                warehouseEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-[#d7e0e7] bg-[#f6f8fa] text-[#536977] hover:bg-[#edf1f4]'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  warehouseEnabled ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+              />
+              Daily Auto-Email: {warehouseEnabled ? 'ON' : 'OFF'}
+            </button>
           }
         >
           <div className="space-y-3">
@@ -708,7 +766,7 @@ export function DailyInventoryMovementsScreen() {
               <WmsInlineNotice tone="error">{warehouseActionError}</WmsInlineNotice>
             ) : null}
 
-            <div className="grid gap-3 lg:grid-cols-[minmax(280px,1.8fr)_auto]">
+            <div className="grid gap-3 lg:grid-cols-[minmax(280px,1.8fr)_140px_auto]">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#536977]">
                   Warehouse Summary Recipients (comma-separated)
@@ -725,12 +783,27 @@ export function DailyInventoryMovementsScreen() {
                 />
                 {warehouseSubscription.matchedDefaultUsers.length > 0 ? (
                   <p className="mt-1 text-[11px] text-[#5e7483]">
-                    Default fallback for manual send:{' '}
+                    Default recipient:{' '}
                     {warehouseSubscription.matchedDefaultUsers
                       .map((u) => `${u.name} (${u.email})`)
                       .join(', ')}
                   </p>
                 ) : null}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#536977]">
+                  Daily Time (PH)
+                </label>
+                <div className="relative">
+                  <Clock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c8f9b]" />
+                  <input
+                    type="time"
+                    value={warehouseSendTimeManila}
+                    onChange={(e) => setWarehouseSendTimeManila(e.target.value || '20:00')}
+                    className="input pl-8 text-sm"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-end gap-2">
@@ -741,7 +814,7 @@ export function DailyInventoryMovementsScreen() {
                   className="btn btn-md btn-outline btn-icon"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {isSavingWarehouseSub ? 'Saving…' : 'Save Recipients'}
+                  {isSavingWarehouseSub ? 'Saving…' : 'Save Settings'}
                 </button>
 
                 <button
@@ -769,16 +842,44 @@ export function DailyInventoryMovementsScreen() {
         </WmsCompactPanel>
       ) : null}
 
-      {/* Manual On-Demand Daily Email to Client Card */}
+      {/* Client Daily Email Card (Per-Client Opt-In Toggle + On Demand) */}
       <WmsCompactPanel
-        title="Client Inventory Email Report (On Demand)"
+        title="Client Daily Inventory Email"
         icon={<Mail className="panel-icon" />}
         meta={
           activeSubscription?.lastSentAt
             ? `Last emailed: ${new Date(activeSubscription.lastSentAt).toLocaleString()} (${
                 activeSubscription.lastDeliveryStatus ?? 'SENT'
-              }) • Auto-send disabled`
-            : 'Manually email inventory ins & outs to a selected client on demand (scheduled daily auto-emails disabled)'
+              })`
+            : `${(data?.subscriptions ?? []).filter((s) => s.enabled).length} of ${(data?.subscriptions ?? []).length} client(s) enabled for daily email`
+        }
+        headerActions={
+          selectedEmailTenantId ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={emailEnabled}
+              disabled={isSavingSub}
+              onClick={() =>
+                void handleSaveSubscription({
+                  tenantId: selectedEmailTenantId,
+                  enabled: !emailEnabled,
+                })
+              }
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                emailEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-[#d7e0e7] bg-[#f6f8fa] text-[#536977] hover:bg-[#edf1f4]'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  emailEnabled ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+              />
+              Daily Email: {emailEnabled ? 'ON' : 'OFF'}
+            </button>
+          ) : null
         }
       >
         <div className="space-y-3">
@@ -789,7 +890,58 @@ export function DailyInventoryMovementsScreen() {
             <WmsInlineNotice tone="error">{emailActionError}</WmsInlineNotice>
           ) : null}
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(200px,0.9fr)_minmax(260px,1.5fr)_auto]">
+          {(data?.subscriptions ?? []).length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e6edf1] bg-[#fbfcfc] p-2.5">
+              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-[#5e7483]">
+                Daily Auto-Send Status:
+              </span>
+              {(data?.subscriptions ?? []).map((sub) => {
+                const isSelected = sub.tenantId === selectedEmailTenantId;
+                return (
+                  <div
+                    key={sub.tenantId}
+                    className={`inline-flex items-center overflow-hidden rounded-lg border text-xs ${
+                      isSelected
+                        ? 'border-primary bg-white ring-1 ring-primary/20'
+                        : 'border-[#d7e0e7] bg-white'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEmailTenantId(sub.tenantId);
+                        setEmailActionMessage(null);
+                        setEmailActionError(null);
+                      }}
+                      className="px-2.5 py-1 font-medium text-primary hover:bg-[#f6f8fa]"
+                    >
+                      {sub.tenantName}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingSub}
+                      title={`Toggle everyday email ${sub.enabled ? 'OFF' : 'ON'} for ${sub.tenantName}`}
+                      onClick={() =>
+                        void handleSaveSubscription({
+                          tenantId: sub.tenantId,
+                          enabled: !sub.enabled,
+                        })
+                      }
+                      className={`border-l px-2 py-1 text-[11px] font-bold transition ${
+                        sub.enabled
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'border-[#e6edf1] bg-[#f6f8fa] text-[#64748b] hover:bg-[#edf1f4]'
+                      }`}
+                    >
+                      {sub.enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 lg:grid-cols-[minmax(200px,0.9fr)_minmax(260px,1.5fr)_140px_auto]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#536977]">Client</label>
               <select
@@ -825,6 +977,21 @@ export function DailyInventoryMovementsScreen() {
               />
             </div>
 
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#536977]">
+                Daily Time (PH)
+              </label>
+              <div className="relative">
+                <Clock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c8f9b]" />
+                <input
+                  type="time"
+                  value={sendTimeManila}
+                  onChange={(e) => setSendTimeManila(e.target.value || '20:00')}
+                  className="input pl-8 text-sm"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-end gap-2">
               <button
                 type="button"
@@ -833,7 +1000,7 @@ export function DailyInventoryMovementsScreen() {
                 className="btn btn-md btn-outline btn-icon"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                {isSavingSub ? 'Saving…' : 'Save Recipients'}
+                {isSavingSub ? 'Saving…' : 'Save Settings'}
               </button>
 
               <button

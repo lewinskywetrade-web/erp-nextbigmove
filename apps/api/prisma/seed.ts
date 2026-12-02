@@ -9427,7 +9427,16 @@ async function reconcileStaleDemandBasketUnitOrderLinksOnStartup() {
 }
 
 async function disableAutoDailyInventoryEmails() {
+  const migrationKey = 'daily_inventory_email_default_off_v1';
   try {
+    const alreadyMigrated = await prisma.wmsSystemSetting.findUnique({
+      where: { key: migrationKey },
+      select: { key: true },
+    });
+    if (alreadyMigrated) {
+      return;
+    }
+
     const warehouseSetting = await prisma.wmsSystemSetting.findUnique({
       where: { key: 'warehouse_daily_inventory_email' },
       select: { key: true, value: true },
@@ -9447,7 +9456,7 @@ async function disableAutoDailyInventoryEmails() {
           } as any,
         },
       });
-      console.log('✓ Disabled automated warehouse daily inventory email subscription');
+      console.log('✓ Disabled automated warehouse daily inventory email subscription (one-time default-off baseline)');
     }
 
     const tenants = await prisma.tenant.findMany({
@@ -9482,10 +9491,21 @@ async function disableAutoDailyInventoryEmails() {
       }
     }
     if (updatedTenantCount > 0) {
-      console.log(`✓ Disabled automated daily inventory emails for ${updatedTenantCount} tenant(s)`);
+      console.log(`✓ Reset auto daily inventory emails to default-off for ${updatedTenantCount} tenant(s)`);
     }
+
+    await prisma.wmsSystemSetting.upsert({
+      where: { key: migrationKey },
+      create: {
+        key: migrationKey,
+        value: { migratedAt: new Date().toISOString() } as any,
+      },
+      update: {
+        value: { migratedAt: new Date().toISOString() } as any,
+      },
+    });
   } catch (err: any) {
-    console.error('Warning while disabling auto daily inventory emails:', err?.message || err);
+    console.error('Warning while migrating daily inventory email default-off baseline:', err?.message || err);
   }
 }
 
