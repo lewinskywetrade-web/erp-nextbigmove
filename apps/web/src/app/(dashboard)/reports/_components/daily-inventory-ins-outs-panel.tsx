@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Boxes,
   CheckCircle2,
-  Clock,
   Download,
   Mail,
   RefreshCw,
@@ -50,9 +49,7 @@ export function DailyInventoryInsOutsPanel({
   const [selectedStoreId, setSelectedStoreId] = useState('');
   const [teamScopeVersion, setTeamScopeVersion] = useState(0);
 
-  const [emailEnabled, setEmailEnabled] = useState(true);
   const [emailRecipientsText, setEmailRecipientsText] = useState('');
-  const [sendTimeManila, setSendTimeManila] = useState('20:00');
   const [isSavingSub, setIsSavingSub] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
@@ -92,9 +89,7 @@ export function DailyInventoryInsOutsPanel({
       }
       const sub = response.subscriptions?.[0];
       if (sub) {
-        setEmailEnabled(sub.enabled);
         setEmailRecipientsText(sub.effectiveRecipients.join(', '));
-        setSendTimeManila(sub.sendTimeManila || '20:00');
       }
     } catch (err: unknown) {
       const msg =
@@ -156,14 +151,13 @@ export function DailyInventoryInsOutsPanel({
         .map((e) => e.trim().toLowerCase())
         .filter(Boolean);
       const { subscription } = await updateErpDailyInventorySubscription({
-        enabled: emailEnabled,
+        enabled: false,
         recipients,
-        sendTimeManila,
       });
       setData((prev) =>
         prev ? { ...prev, subscriptions: [subscription] } : prev,
       );
-      addToast('success', 'Daily inventory email settings saved.');
+      addToast('success', 'Daily inventory email recipients saved.');
     } catch {
       addToast('error', 'Failed to save daily email settings.');
     } finally {
@@ -386,24 +380,24 @@ export function DailyInventoryInsOutsPanel({
         </Card>
       </div>
 
-      {/* Automated Daily Email Settings (tenant-wide admin without team filter only) */}
+      {/* Manual On-Demand Email Settings (tenant-wide admin without team filter only; scheduled auto-send disabled) */}
       {showAutoEmailSettings ? (
         <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-border pb-3">
             <div className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold text-foreground">
-                Daily Automated Inventory Email to Client
+                Client Inventory Email Report (On Demand)
               </h3>
             </div>
             <span className="text-xs text-slate-500">
               {sub?.lastSentAt
-                ? `Last emailed: ${new Date(sub.lastSentAt).toLocaleString()}`
-                : 'Automatically emailed every day at your scheduled Manila time'}
+                ? `Last emailed: ${new Date(sub.lastSentAt).toLocaleString()} • Auto-send disabled`
+                : 'Scheduled daily auto-emails are disabled — send manually on demand'}
             </span>
           </div>
 
-          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(240px,1.5fr)_150px_auto]">
+          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(240px,1.5fr)_auto]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Recipient Email Addresses (comma-separated)
@@ -417,38 +411,14 @@ export function DailyInventoryInsOutsPanel({
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Daily Time (Manila)
-              </label>
-              <div className="relative">
-                <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="time"
-                  value={sendTimeManila}
-                  onChange={(e) => setSendTimeManila(e.target.value || '20:00')}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-surface pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            </div>
-
             <div className="flex flex-wrap items-end gap-2">
-              <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-surface px-3 text-xs font-semibold text-foreground">
-                <input
-                  type="checkbox"
-                  checked={emailEnabled}
-                  onChange={(e) => setEmailEnabled(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                Daily Auto-Email
-              </label>
               <Button
                 variant="outline"
                 iconLeft={<CheckCircle2 className="h-4 w-4" />}
                 onClick={() => void handleSaveSubscription()}
                 loading={isSavingSub}
               >
-                Save Schedule
+                Save Recipients
               </Button>
               <Button
                 variant="primary"

@@ -1055,7 +1055,8 @@ export class WmsReportsService {
   private parseSubscriptionConfigRecord(
     raw: Record<string, unknown>,
   ): DailyInventoryEmailSubscriptionConfig {
-    const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : true;
+    // Automated daily email scheduling is turned off globally for all clients and warehouse reports.
+    const enabled = false;
     const recipients = Array.isArray(raw.recipients)
       ? Array.from(
           new Set(
@@ -1211,7 +1212,7 @@ export class WmsReportsService {
 
     const nextConfig: DailyInventoryEmailSubscriptionConfig = {
       ...current,
-      ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+      enabled: false,
       ...(dto.recipients !== undefined ? { recipients: dto.recipients } : {}),
       ...(dto.sendTimeManila !== undefined ? { sendTimeManila: dto.sendTimeManila } : {}),
     };
@@ -1292,7 +1293,7 @@ export class WmsReportsService {
 
     const nextConfig: DailyInventoryEmailSubscriptionConfig = {
       ...current,
-      ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+      enabled: false,
       ...(dto.recipients !== undefined ? { recipients: dto.recipients } : {}),
       ...(dto.sendTimeManila !== undefined ? { sendTimeManila: dto.sendTimeManila } : {}),
     };

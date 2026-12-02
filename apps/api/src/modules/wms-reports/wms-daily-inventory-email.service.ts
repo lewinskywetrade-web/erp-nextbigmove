@@ -1,6 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
-import { TenantStatus } from '@prisma/client';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as dayjs from 'dayjs';
 import * as utc from 'dayjs/plugin/utc';
 import * as timezone from 'dayjs/plugin/timezone';
@@ -24,7 +22,6 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const MANILA_TZ = 'Asia/Manila';
-const ACTIVE_TENANT_STATUSES = [TenantStatus.ACTIVE, TenantStatus.TRIAL] as const;
 
 type EmailPayload = {
   from: string;
@@ -44,136 +41,17 @@ type DeliveryOutcome = {
 };
 
 @Injectable()
-export class WmsDailyInventoryEmailService implements OnModuleInit {
+export class WmsDailyInventoryEmailService {
   private readonly logger = new Logger(WmsDailyInventoryEmailService.name);
-  private isCronRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly wmsReportsService: WmsReportsService,
   ) {}
 
-  onModuleInit() {
-    if (process.env.NODE_ENV === 'test') {
-      return;
-    }
-    void this.processScheduledDailyEmails();
-  }
-
-  @Cron('*/5 * * * *')
-  async runEveryFiveMinutesDailyReportCheck() {
-    await this.processScheduledDailyEmails();
-  }
-
-  @Cron('0 20 * * *')
-  async runEveningDailyReportScheduleCheck() {
-    await this.processScheduledDailyEmails();
-  }
-
-  async processScheduledDailyEmails() {
-    if (process.env.PROCESS_ROLE === 'worker') {
-      return;
-    }
-    if (process.env.WMS_DAILY_INVENTORY_EMAIL_CRON_ENABLED === 'false') {
-      return;
-    }
-    if (this.isCronRunning) {
-      return;
-    }
-
-    this.isCronRunning = true;
-    try {
-      const nowManila = dayjs().tz(MANILA_TZ);
-      const todayManila = nowManila.format('YYYY-MM-DD');
-      const currentHm = nowManila.format('HH:mm');
-
-      const activeTenants = await this.prisma.tenant.findMany({
-        where: {
-          status: { in: [...ACTIVE_TENANT_STATUSES] },
-        },
-        select: { id: true, name: true },
-        orderBy: [{ name: 'asc' }],
-      });
-
-      if (activeTenants.length === 0) {
-        return;
-      }
-
-      const subscriptions = await this.wmsReportsService.getSubscriptionsForTenants(
-        activeTenants.map((tenant) => tenant.id),
-      );
-
-      for (const sub of subscriptions) {
-        if (!sub.enabled) {
-          continue;
-        }
-        if (sub.lastSentDate === todayManila) {
-          continue;
-        }
-        if (currentHm < sub.sendTimeManila) {
-          continue;
-        }
-        if (sub.effectiveRecipients.length === 0) {
-          continue;
-        }
-
-        try {
-          await this.sendForTenant({
-            tenantId: sub.tenantId,
-            startDate: todayManila,
-            endDate: todayManila,
-            recipients: sub.effectiveRecipients,
-            bypassClsForCron: true,
-          });
-        } catch (error) {
-          this.logger.warn(
-            `Daily inventory email failed for client ${sub.tenantName}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        }
-      }
-
-      await this.processScheduledWarehouseDailyEmail(todayManila, currentHm);
-    } finally {
-      this.isCronRunning = false;
-    }
-  }
-
-  private async processScheduledWarehouseDailyEmail(
-    todayManila: string,
-    currentHm: string,
-  ) {
-    try {
-      const sub = await this.wmsReportsService.getWarehouseDailyEmailSubscription();
-      if (!sub.enabled) {
-        return;
-      }
-      if (sub.lastSentDate === todayManila) {
-        return;
-      }
-      if (currentHm < sub.sendTimeManila) {
-        return;
-      }
-      if (sub.effectiveRecipients.length === 0) {
-        return;
-      }
-
-      await this.sendWarehouseSummary({
-        startDate: todayManila,
-        endDate: todayManila,
-        tenantIds: [],
-        recipients: sub.effectiveRecipients,
-        bypassClsForCron: true,
-        subscription: sub,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Daily warehouse inventory summary email failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
+  /** Automated daily inventory email scheduling is disabled globally for all clients and warehouse staff. */
+  async processScheduledDailyEmails(): Promise<void> {
+    return;
   }
 
   async previewWarehouseNow(query: {
@@ -1178,7 +1056,7 @@ ${headerHtml}
       ${clientSectionsHtml}
 
       <div style="margin-top:18px;font-size:12px;color:#64748b;">
-        The complete all-clients CSV report is attached to this email. This consolidated report is automatically sent daily at ${esc(sendTimeManila)} (Asia/Manila).
+        The complete all-clients CSV report is attached to this email. Sent manually on demand from WeTrade WMS.
       </div>
     </div>
   </div>
@@ -1227,7 +1105,7 @@ ${headerHtml}
 <body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
   <div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
     <div style="padding:24px;background:#17324b;color:#ffffff;">
-      <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#93c5fd;font-weight:600;">Daily Automated Inventory Report</div>
+      <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#93c5fd;font-weight:600;">Daily Inventory Report</div>
       <h1 style="margin:6px 0 4px;font-size:22px;font-weight:700;">${this.escapeHtml(clientName)} — Inventory Ins &amp; Outs</h1>
       <div style="font-size:13px;color:#cbd5e1;">Report Date: ${this.escapeHtml(dateLabel)} (Manila Time)</div>
     </div>
@@ -1253,7 +1131,7 @@ ${headerHtml}
         </tbody>
       </table>
       <div style="margin-top:16px;font-size:12px;color:#64748b;">
-        The complete CSV report is attached to this email. This report is automatically sent daily.
+        The complete CSV report is attached to this email. Sent on demand from WeTrade WMS.
       </div>
     </div>
   </div>

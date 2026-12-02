@@ -7,7 +7,6 @@ import {
   Boxes,
   Calendar,
   CheckCircle2,
-  Clock,
   Download,
   Eye,
   Mail,
@@ -85,20 +84,16 @@ export function DailyInventoryMovementsScreen() {
   const [showMovedOnly, setShowMovedOnly] = useState(false);
   const [page, setPage] = useState(1);
 
-  // Client email auto-reporting configuration state
+  // Client on-demand email configuration state (scheduled auto-emails disabled globally)
   const [selectedEmailTenantId, setSelectedEmailTenantId] = useState<string>('');
-  const [emailEnabled, setEmailEnabled] = useState(true);
   const [emailRecipientsText, setEmailRecipientsText] = useState('');
-  const [sendTimeManila, setSendTimeManila] = useState('20:00');
   const [isSavingSub, setIsSavingSub] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [emailActionMessage, setEmailActionMessage] = useState<string | null>(null);
   const [emailActionError, setEmailActionError] = useState<string | null>(null);
 
-  // Warehouse consolidated daily email state (all clients in 1 email, grouped by client)
-  const [warehouseEnabled, setWarehouseEnabled] = useState(true);
+  // Warehouse consolidated on-demand email state (all clients in 1 email, grouped by client)
   const [warehouseRecipientsText, setWarehouseRecipientsText] = useState('');
-  const [warehouseSendTimeManila, setWarehouseSendTimeManila] = useState('20:00');
   const [isSavingWarehouseSub, setIsSavingWarehouseSub] = useState(false);
   const [isSendingWarehouseEmail, setIsSendingWarehouseEmail] = useState(false);
   const [isLoadingWarehousePreview, setIsLoadingWarehousePreview] = useState(false);
@@ -189,18 +184,14 @@ export function DailyInventoryMovementsScreen() {
 
   useEffect(() => {
     if (!activeSubscription) return;
-    setEmailEnabled(activeSubscription.enabled);
     setEmailRecipientsText(activeSubscription.effectiveRecipients.join(', '));
-    setSendTimeManila(activeSubscription.sendTimeManila || '20:00');
   }, [activeSubscription]);
 
   const warehouseSubscription = data?.warehouseSubscription ?? null;
 
   useEffect(() => {
     if (!warehouseSubscription) return;
-    setWarehouseEnabled(warehouseSubscription.enabled);
     setWarehouseRecipientsText(warehouseSubscription.effectiveRecipients.join(', '));
-    setWarehouseSendTimeManila(warehouseSubscription.sendTimeManila || '20:00');
   }, [warehouseSubscription]);
 
   const handleSaveWarehouseSubscription = async () => {
@@ -211,20 +202,15 @@ export function DailyInventoryMovementsScreen() {
     try {
       const recipients = parseEmailRecipients(warehouseRecipientsText);
       const { subscription } = await updateWarehouseDailyInventoryEmailSubscription({
-        enabled: warehouseEnabled,
+        enabled: false,
         recipients,
-        sendTimeManila: warehouseSendTimeManila,
       });
 
       setData((prev) => (prev ? { ...prev, warehouseSubscription: subscription } : prev));
       setWarehouseActionMessage(
-        `Saved daily warehouse summary settings (${
-          subscription.enabled
-            ? `Daily at ${subscription.sendTimeManila} Manila → ${
-                subscription.effectiveRecipients.join(', ') || 'No recipient yet'
-              }`
-            : 'Paused'
-        }).`,
+        `Saved warehouse email recipients (${
+          subscription.effectiveRecipients.join(', ') || 'No recipient yet'
+        }). Daily auto-emails are disabled.`,
       );
     } catch (err: unknown) {
       setWarehouseActionError(
@@ -316,9 +302,8 @@ export function DailyInventoryMovementsScreen() {
 
       const { subscription } = await updateDailyInventoryEmailSubscription({
         tenantId: selectedEmailTenantId,
-        enabled: emailEnabled,
+        enabled: false,
         recipients,
-        sendTimeManila,
       });
 
       setData((prev) =>
@@ -332,9 +317,9 @@ export function DailyInventoryMovementsScreen() {
           : prev,
       );
       setEmailActionMessage(
-        `Saved daily auto-email settings for ${subscription.tenantName} (${
-          subscription.enabled ? `Daily at ${subscription.sendTimeManila} Manila` : 'Paused'
-        }).`,
+        `Saved email recipients for ${subscription.tenantName} (${
+          subscription.effectiveRecipients.join(', ') || 'No recipient yet'
+        }). Daily auto-emails are disabled.`,
       );
     } catch (err: unknown) {
       setEmailActionError(
@@ -376,7 +361,7 @@ export function DailyInventoryMovementsScreen() {
         html: response.preview.html,
         recipientsLabel: response.recipients.join(', '),
         gmailTo: response.recipients.join(','),
-        description: 'Preview of the automated daily HTML email sent to the client.',
+        description: 'Preview of the on-demand HTML email report prepared for the client.',
       });
       setEmailActionMessage(
         `Daily Inventory Ins & Outs email prepared and dispatched for ${
@@ -702,17 +687,17 @@ export function DailyInventoryMovementsScreen() {
         </div>
       </section>
 
-      {/* Warehouse Consolidated Daily Email Card (All Clients Grouped By Client) */}
+      {/* Warehouse Consolidated Email Card (On-Demand — All Clients Grouped By Client) */}
       {warehouseSubscription ? (
         <WmsCompactPanel
-          title="Automated Warehouse Daily Summary (All Clients — Grouped By Client)"
+          title="Warehouse Summary Email (All Clients — On Demand)"
           icon={<Boxes className="panel-icon" />}
           meta={
             warehouseSubscription.lastSentAt
               ? `Last emailed: ${new Date(warehouseSubscription.lastSentAt).toLocaleString()} (${
                   warehouseSubscription.lastDeliveryStatus ?? 'SENT'
-                })`
-              : 'Sends one consolidated daily email with all warehouse stock ins & outs organized per client'
+                }) • Auto-send disabled`
+              : 'Send one consolidated email manually with all warehouse stock ins & outs per client (scheduled daily auto-emails disabled)'
           }
         >
           <div className="space-y-3">
@@ -723,7 +708,7 @@ export function DailyInventoryMovementsScreen() {
               <WmsInlineNotice tone="error">{warehouseActionError}</WmsInlineNotice>
             ) : null}
 
-            <div className="grid gap-3 lg:grid-cols-[minmax(280px,1.8fr)_140px_auto]">
+            <div className="grid gap-3 lg:grid-cols-[minmax(280px,1.8fr)_auto]">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#536977]">
                   Warehouse Summary Recipients (comma-separated)
@@ -740,7 +725,7 @@ export function DailyInventoryMovementsScreen() {
                 />
                 {warehouseSubscription.matchedDefaultUsers.length > 0 ? (
                   <p className="mt-1 text-[11px] text-[#5e7483]">
-                    Auto-resolved default:{' '}
+                    Default fallback for manual send:{' '}
                     {warehouseSubscription.matchedDefaultUsers
                       .map((u) => `${u.name} (${u.email})`)
                       .join(', ')}
@@ -748,32 +733,7 @@ export function DailyInventoryMovementsScreen() {
                 ) : null}
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#536977]">
-                  Daily Time (PH)
-                </label>
-                <div className="relative">
-                  <Clock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c8f9b]" />
-                  <input
-                    type="time"
-                    value={warehouseSendTimeManila}
-                    onChange={(e) => setWarehouseSendTimeManila(e.target.value || '20:00')}
-                    className="input pl-8 text-sm"
-                  />
-                </div>
-              </div>
-
               <div className="flex flex-wrap items-end gap-2">
-                <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#d7e0e7] bg-[#fbfcfc] px-3 text-xs font-semibold text-primary">
-                  <input
-                    type="checkbox"
-                    checked={warehouseEnabled}
-                    onChange={(e) => setWarehouseEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#17324b]"
-                  />
-                  Daily Auto-Send
-                </label>
-
                 <button
                   type="button"
                   onClick={() => void handleSaveWarehouseSubscription()}
@@ -781,7 +741,7 @@ export function DailyInventoryMovementsScreen() {
                   className="btn btn-md btn-outline btn-icon"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {isSavingWarehouseSub ? 'Saving…' : 'Save Settings'}
+                  {isSavingWarehouseSub ? 'Saving…' : 'Save Recipients'}
                 </button>
 
                 <button
@@ -809,16 +769,16 @@ export function DailyInventoryMovementsScreen() {
         </WmsCompactPanel>
       ) : null}
 
-      {/* Automated Daily Email to Client Card */}
+      {/* Manual On-Demand Daily Email to Client Card */}
       <WmsCompactPanel
-        title="Automated Daily Email Report to Client"
+        title="Client Inventory Email Report (On Demand)"
         icon={<Mail className="panel-icon" />}
         meta={
           activeSubscription?.lastSentAt
             ? `Last emailed: ${new Date(activeSubscription.lastSentAt).toLocaleString()} (${
                 activeSubscription.lastDeliveryStatus ?? 'SENT'
-              })`
-            : 'Automatically emails daily inventory ins & outs to each active client'
+              }) • Auto-send disabled`
+            : 'Manually email inventory ins & outs to a selected client on demand (scheduled daily auto-emails disabled)'
         }
       >
         <div className="space-y-3">
@@ -829,7 +789,7 @@ export function DailyInventoryMovementsScreen() {
             <WmsInlineNotice tone="error">{emailActionError}</WmsInlineNotice>
           ) : null}
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(200px,0.9fr)_minmax(260px,1.5fr)_140px_auto]">
+          <div className="grid gap-3 lg:grid-cols-[minmax(200px,0.9fr)_minmax(260px,1.5fr)_auto]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#536977]">Client</label>
               <select
@@ -865,32 +825,7 @@ export function DailyInventoryMovementsScreen() {
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#536977]">
-                Daily Time (PH)
-              </label>
-              <div className="relative">
-                <Clock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c8f9b]" />
-                <input
-                  type="time"
-                  value={sendTimeManila}
-                  onChange={(e) => setSendTimeManila(e.target.value || '20:00')}
-                  className="input pl-8 text-sm"
-                />
-              </div>
-            </div>
-
             <div className="flex flex-wrap items-end gap-2">
-              <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#d7e0e7] bg-[#fbfcfc] px-3 text-xs font-semibold text-primary">
-                <input
-                  type="checkbox"
-                  checked={emailEnabled}
-                  onChange={(e) => setEmailEnabled(e.target.checked)}
-                  className="h-4 w-4 accent-[#17324b]"
-                />
-                Daily Auto-Send
-              </label>
-
               <button
                 type="button"
                 onClick={() => void handleSaveSubscription()}
@@ -898,7 +833,7 @@ export function DailyInventoryMovementsScreen() {
                 className="btn btn-md btn-outline btn-icon"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                {isSavingSub ? 'Saving…' : 'Save Settings'}
+                {isSavingSub ? 'Saving…' : 'Save Recipients'}
               </button>
 
               <button
@@ -952,12 +887,12 @@ export function DailyInventoryMovementsScreen() {
                       emailRecipientsText.trim()
                       || activeSubscription?.effectiveRecipients.join(',')
                       || '',
-                    description: 'Preview of the automated daily HTML email sent to the client.',
+                    description: 'Preview of the on-demand HTML email report prepared for the client.',
                     html: `<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
                       <div style="padding:20px 24px;background:#17324b;color:#ffffff;">
-                        <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#93c5fd;font-weight:600;">Daily Automated Inventory Report</div>
+                        <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#93c5fd;font-weight:600;">Daily Inventory Report</div>
                         <h2 style="margin:6px 0 4px;font-size:20px;font-weight:700;">${clientName} — Inventory Ins &amp; Outs</h2>
-                        <div style="font-size:12px;color:#cbd5e1;">Report Date: ${dateLabel} (Asia/Manila) • Scheduled Daily at ${sendTimeManila} PH</div>
+                        <div style="font-size:12px;color:#cbd5e1;">Report Date: ${dateLabel} (Asia/Manila)</div>
                       </div>
                       <div style="padding:20px 24px;">
                         <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">

@@ -160,7 +160,7 @@ export default function ReportsPage() {
           </span>
         }
         title="Client Reports"
-        description="Client-wide POS order exports and Daily Inventory Ins & Outs automated email reports."
+        description="Client-wide POS order exports and Daily Inventory Ins & Outs reports."
         actions={
           activeTab === 'pos-orders' && canViewPosOrders ? (
             <>

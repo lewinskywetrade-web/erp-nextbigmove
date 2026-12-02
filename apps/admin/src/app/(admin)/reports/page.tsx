@@ -13,11 +13,11 @@ export default function WmsReportsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-[#dce4ea] bg-white px-4 py-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#5e7483]">
-            WMS Reports & Auto-Email
+            WMS Reports
           </p>
           <h1 className="mt-0.5 text-lg font-bold text-primary">
             {activeTab === 'daily-movements'
-              ? 'Daily Inventory Ins & Outs (Automated Client Email)'
+              ? 'Daily Inventory Ins & Outs'
               : 'Month-End Stock Snapshot'}
           </h1>
         </div>
@@ -33,7 +33,7 @@ export default function WmsReportsPage() {
             }`}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
-            Daily Ins & Outs (Auto-Email)
+            Daily Ins &amp; Outs
           </button>
           <button
             type="button"

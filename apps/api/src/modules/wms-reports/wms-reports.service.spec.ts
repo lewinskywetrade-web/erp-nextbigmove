@@ -325,7 +325,7 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     ]);
   });
 
-  it('updates daily email subscription and sends daily report email', async () => {
+  it('keeps daily auto-email disabled while allowing manual client report sends', async () => {
     const { tenantId, reportsService, emailService } = createFixture();
 
     const updated = await reportsService.updateDailyEmailSubscription({
@@ -335,7 +335,7 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
       sendTimeManila: '19:30',
     });
 
-    expect(updated.subscription.enabled).toBe(true);
+    expect(updated.subscription.enabled).toBe(false);
     expect(updated.subscription.recipients).toEqual(['ops@nextbigmove.test']);
     expect(updated.subscription.sendTimeManila).toBe('19:30');
 
@@ -388,7 +388,7 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     ]);
   });
 
-  it('automatically sends the warehouse consolidated email once per day at 20:00 Asia/Manila', async () => {
+  it('never sends automated scheduled daily emails at 20:00 Asia/Manila for any client or warehouse', async () => {
     jest.useFakeTimers();
     process.env.RESEND_API_KEY = 're_test_key';
     const fetchMock = jest.fn(async (_input: unknown, _init?: unknown) => ({
@@ -398,45 +398,29 @@ describe('WmsReportsService & WmsDailyInventoryEmailService', () => {
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const getWarehouseEmailBodies = () =>
-      fetchMock.mock.calls
-        .map((call) => {
-          const init = call[1] as { body?: string } | undefined;
-          return init?.body
-            ? (JSON.parse(init.body) as { to: string[]; subject: string; html: string })
-            : null;
-        })
-        .filter((item): item is { to: string[]; subject: string; html: string } =>
-          Boolean(item && String(item.subject).includes('All Clients')),
-        );
-
     const { reportsService, emailService } = createFixture();
-    // Disable per-tenant cron emails in this test so we isolate the single consolidated warehouse email
     await reportsService.updateDailyEmailSubscription({
       tenantId: '11111111-1111-4111-8111-111111111111',
-      enabled: false,
+      enabled: true,
+    });
+    await reportsService.updateWarehouseDailyEmailSubscription({
+      enabled: true,
     });
 
-    // At 19:55 Asia/Manila (11:55 UTC), cron should NOT send yet
-    jest.setSystemTime(new Date('2026-11-10T11:55:00.000Z'));
+    jest.setSystemTime(new Date('2026-11-10T12:00:00.000Z')); // 20:00 Asia/Manila
     await emailService.processScheduledDailyEmails();
-    expect(getWarehouseEmailBodies()).toHaveLength(0);
+    jest.setSystemTime(new Date('2026-11-10T12:05:00.000Z')); // 20:05 Asia/Manila
+    await emailService.processScheduledDailyEmails();
 
-    // At 20:00 Asia/Manila (12:00 UTC), cron sends exactly ONE consolidated email to Stessey
-    jest.setSystemTime(new Date('2026-11-10T12:00:00.000Z'));
-    await emailService.processScheduledDailyEmails();
-    const warehouseBodiesAt20 = getWarehouseEmailBodies();
-    expect(warehouseBodiesAt20).toHaveLength(1);
-    const body = warehouseBodiesAt20[0];
-    expect(body.to).toEqual(['stessey.soriano@wetrade.test']);
-    expect(body.subject).toBe('[Warehouse Daily Inventory Ins & Outs] All Clients — 2026-11-10');
-    expect(body.html).toContain('Next Big Move');
-    expect(body.html).toContain('FAMCO');
+    expect(fetchMock).not.toHaveBeenCalled();
 
-    // Subsequent 5-minute check at 20:05 Asia/Manila MUST NOT send a duplicate email
-    jest.setSystemTime(new Date('2026-11-10T12:05:00.000Z'));
-    await emailService.processScheduledDailyEmails();
-    expect(getWarehouseEmailBodies()).toHaveLength(1);
+    const report = await reportsService.getDailyInventoryMovementsReport({
+      date: '2026-11-10',
+      tenantIds: [],
+      storeIds: [],
+    });
+    expect(report.warehouseSubscription?.enabled).toBe(false);
+    expect(report.subscriptions.every((sub) => sub.enabled === false)).toBe(true);
   });
 
   it('forbids tenant-scoped users from viewing or updating warehouse-wide daily email endpoints', async () => {

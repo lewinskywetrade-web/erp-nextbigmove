@@ -9426,6 +9426,69 @@ async function reconcileStaleDemandBasketUnitOrderLinksOnStartup() {
   }
 }
 
+async function disableAutoDailyInventoryEmails() {
+  try {
+    const warehouseSetting = await prisma.wmsSystemSetting.findUnique({
+      where: { key: 'warehouse_daily_inventory_email' },
+      select: { key: true, value: true },
+    });
+    if (
+      warehouseSetting?.value
+      && typeof warehouseSetting.value === 'object'
+      && !Array.isArray(warehouseSetting.value)
+      && (warehouseSetting.value as Record<string, unknown>).enabled !== false
+    ) {
+      await prisma.wmsSystemSetting.update({
+        where: { key: 'warehouse_daily_inventory_email' },
+        data: {
+          value: {
+            ...(warehouseSetting.value as Record<string, unknown>),
+            enabled: false,
+          } as any,
+        },
+      });
+      console.log('✓ Disabled automated warehouse daily inventory email subscription');
+    }
+
+    const tenants = await prisma.tenant.findMany({
+      select: { id: true, settings: true },
+    });
+    let updatedTenantCount = 0;
+    for (const tenant of tenants) {
+      const root =
+        tenant.settings && typeof tenant.settings === 'object' && !Array.isArray(tenant.settings)
+          ? (tenant.settings as Record<string, unknown>)
+          : null;
+      const dailyCfg =
+        root?.dailyInventoryReport
+        && typeof root.dailyInventoryReport === 'object'
+        && !Array.isArray(root.dailyInventoryReport)
+          ? (root.dailyInventoryReport as Record<string, unknown>)
+          : null;
+      if (dailyCfg && dailyCfg.enabled !== false) {
+        await prisma.tenant.update({
+          where: { id: tenant.id },
+          data: {
+            settings: {
+              ...root,
+              dailyInventoryReport: {
+                ...dailyCfg,
+                enabled: false,
+              },
+            } as any,
+          },
+        });
+        updatedTenantCount += 1;
+      }
+    }
+    if (updatedTenantCount > 0) {
+      console.log(`✓ Disabled automated daily inventory emails for ${updatedTenantCount} tenant(s)`);
+    }
+  } catch (err: any) {
+    console.error('Warning while disabling auto daily inventory emails:', err?.message || err);
+  }
+}
+
 async function main() {
   console.log('Starting database seed...');
   await reconcileStaleDemandBasketUnitOrderLinksOnStartup();
@@ -9433,6 +9496,7 @@ async function main() {
   await ensureSuperAdmin();
   await normalizeUserEmails();
   await promoteDesignatedSuperAdmins();
+  await disableAutoDailyInventoryEmails();
   await seedPermissions();
   await seedRoles();
   await ensureDefaultTeamsAndBackfill();
